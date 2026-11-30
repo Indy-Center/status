@@ -2,17 +2,22 @@
  * The Worker's state in KV. Three keys, each written by one part only, so two writers never race
  * over the same key:
  *
- * - `checks`, by the scheduled checks: each check's state and when it last changed.
+ * - `checks`, by the scheduled checks: each check's state, when it last changed, and any streak of
+ *   failed runs not yet announced.
  * - `pings`, by the "backup finished" endpoint: each server's last ping.
  * - `missed`, by the morning backup check: the last day each server was alerted for.
  */
 
 export type CheckState = {
 	up: boolean;
-	/** When the check last changed state (ISO 8601). */
+	/** When the check last changed state (ISO 8601). Down: the first failed run of the outage. */
 	since: string;
-	/** What the last change saw, such as "HTTP 502" or "connection refused". */
+	/** What the probe saw at the last write, such as "HTTP 502" or "connection refused". */
 	detail: string;
+	/** Failed runs in a row while still announced up. Absent is 0. */
+	failures?: number;
+	/** When the first of those runs was (ISO 8601). */
+	failingSince?: string;
 };
 
 /** Check name → state. */

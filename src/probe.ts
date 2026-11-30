@@ -5,10 +5,25 @@ export type ProbeResult = { up: boolean; detail: string };
 
 const TIMEOUT_MS = 10_000;
 
-/** Checks one item from the watch list once more if it fails, so one dropped request isn't an outage. */
+const RETRY_WAIT_MS = 3_000;
+
+/**
+ * Checks one item from the watch list, and once more a little later if it fails, so one dropped
+ * request isn't a failed run. Logs each failed try, so Workers Observability shows how often a
+ * check fails even when nothing is announced.
+ */
 export async function probe(check: Check): Promise<ProbeResult> {
 	const first = await probeOnce(check);
-	return first.up ? first : probeOnce(check);
+	if (first.up) return first;
+	logFailure(check, 'first', first);
+	await new Promise((resolve) => setTimeout(resolve, RETRY_WAIT_MS));
+	const retry = await probeOnce(check);
+	if (!retry.up) logFailure(check, 'retry', retry);
+	return retry;
+}
+
+function logFailure(check: Check, attempt: 'first' | 'retry', { detail }: ProbeResult): void {
+	console.log(`probe failed: ${check.name} (${attempt}): ${detail}`);
 }
 
 function probeOnce(check: Check): Promise<ProbeResult> {

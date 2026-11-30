@@ -7,13 +7,13 @@ A Cloudflare Worker at [status.flyindycenter.com](https://status.flyindycenter.c
 
 ## What it watches
 
-The watch list is [`src/watch-list.ts`](src/watch-list.ts): the public `*.flyindycenter.com` sites and the CMS. TeamSpeak's TCP check is turned off for now: since TeamSpeak moved to ALEXANDRIA, the Worker's connections to it time out now and then while the server is up.
+The watch list is [`src/watch-list.ts`](src/watch-list.ts): the public `*.flyindycenter.com` sites, the CMS, and TeamSpeak's TCP port.
 
 - **A site** is up when it answers with an HTTP status below 400 within 10 seconds. A redirect or a sign-in page counts as up: the check asks whether the site is answering, not whether the page is right. Redirects aren't followed. A 4xx counts as down, because Traefik answers 404 for a VPS app whose container has stopped, so a watched URL must answer 2xx or 3xx when the app is healthy.
 - **A TCP port** is up when a connection opens within 10 seconds. TeamSpeak's voice port is UDP, which a Worker can't check, so the file-transfer port (30033) stands in for it. Its host must stay DNS-only: a Worker can't open a TCP connection to an address Cloudflare proxies.
-- A failed check is tried once more straight away before it counts as down.
+- **A check is announced down**, and only then counts as down, after 3 failed runs in a row, about 10 minutes after the first. Each run tries twice, 3 seconds apart, and fails only if both tries do. Each failed try is logged (`probe failed: TeamSpeak (retry): no answer in 10 s`), so Workers Observability shows how often a check fails even when nothing is announced.
 
-When a check changes, the Worker records the new state and when it changed, and posts once to tech-team-alerts ("is down", then "is back up after 20 min"). Nothing is written or posted while a check stays the same.
+When a check goes down, the Worker records it as down since the first failed run and posts once to tech-team-alerts ("is down"). When it answers again it posts "is back up after 20 min", but only after an announced outage: a streak of one or two failed runs ends silently. The status page shows the announced state, so a check in the middle of a failure streak still shows Up. State is written only when it or the count of failed runs changes, so nothing is written or posted while a check stays up with no failed runs, or stays down.
 
 ### Adding a check
 

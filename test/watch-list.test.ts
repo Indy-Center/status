@@ -34,9 +34,12 @@ describe('the watch list', () => {
 		}
 	});
 
-	it('includes the CMS', () => {
+	it('includes the CMS and a TCP check for TeamSpeak', () => {
 		expect(WATCH_LIST).toContainEqual(
 			expect.objectContaining({ url: 'https://cms.flyindycenter.com/' })
+		);
+		expect(WATCH_LIST).toContainEqual(
+			expect.objectContaining({ name: 'TeamSpeak', port: expect.any(Number) })
 		);
 	});
 
