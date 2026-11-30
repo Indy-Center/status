@@ -1,12 +1,15 @@
 import { alert } from './discord';
-import { probe } from './probe';
-import { readChecks, writeChecks, type ChecksState } from './store';
+import { probe, type ProbeResult } from './probe';
+import { readChecks, writeChecks, type ChecksState, type CheckState } from './store';
 import type { Check } from './watch-list';
+
+/** How many runs in a row a check must fail before it is announced down. */
+const DOWN_AFTER_RUNS = 3;
 
 /**
  * Runs every check, and alerts tech-team-alerts when one goes down or comes back. State is written
- * only when a check changes, so a quiet run costs no KV writes and a check that stays down alerts
- * once.
+ * only when a check changes or its count of failed runs does, so a quiet run costs no KV writes and
+ * a check that stays down alerts once.
  */
 export async function runChecks(env: Env, now: Date, list: Check[]): Promise<void> {
 	const before = await readChecks(env);
@@ -16,16 +19,13 @@ export async function runChecks(env: Env, now: Date, list: Check[]): Promise<voi
 
 	const after: ChecksState = {};
 	const alerts: string[] = [];
-	for (const { check, up, detail } of results) {
+	for (const { check, ...result } of results) {
 		const previous = before[check.name];
-		if (previous && previous.up === up) {
-			after[check.name] = previous;
-			continue;
-		}
-		after[check.name] = { up, since: now.toISOString(), detail };
-		if (!up) {
-			alerts.push(`🔴 **${check.name}** is down: ${detail} (${target(check)})`);
-		} else if (previous) {
+		const state = nextState(previous, result, now.toISOString());
+		after[check.name] = state;
+		if (!state.up && previous?.up !== false) {
+			alerts.push(`🔴 **${check.name}** is down: ${state.detail} (${target(check)})`);
+		} else if (state.up && previous?.up === false) {
 			alerts.push(`🟢 **${check.name}** is back up after ${duration(previous.since, now)}.`);
 		}
 	}
@@ -34,16 +34,34 @@ export async function runChecks(env: Env, now: Date, list: Check[]): Promise<voi
 	for (const message of alerts) await alert(env, message);
 }
 
+/** A check's state after a run. Returns `previous` itself when the run changes nothing. */
+function nextState(
+	previous: CheckState | undefined,
+	{ up, detail }: ProbeResult,
+	now: string
+): CheckState {
+	if (up) {
+		if (previous?.up && !previous.failures) return previous;
+		// A streak that was never announced leaves the check up since before it.
+		return { up, since: previous?.up ? previous.since : now, detail };
+	}
+	if (previous?.up === false) return previous;
+
+	const failures = (previous?.failures ?? 0) + 1;
+	const failingSince = previous?.failingSince ?? now;
+	if (failures >= DOWN_AFTER_RUNS) return { up: false, since: failingSince, detail };
+	return { up: true, since: previous?.since ?? now, detail, failures, failingSince };
+}
+
 function target(check: Check): string {
 	return 'url' in check ? check.url : `${check.host}:${check.port}`;
 }
 
+/** Compares by reference: nextState returns the same object for a check that didn't change. */
 function changed(before: ChecksState, after: ChecksState): boolean {
 	const names = new Set([...Object.keys(before), ...Object.keys(after)]);
 	for (const name of names) {
-		const a = before[name];
-		const b = after[name];
-		if (!a || !b || a.up !== b.up || a.since !== b.since) return true;
+		if (before[name] !== after[name]) return true;
 	}
 	return false;
 }
