@@ -23,10 +23,10 @@ Add a line to `WATCH_LIST` in `src/watch-list.ts`, either `{ name: 'Name', url: 
 
 Once a day, after its backup report, the runner on each server sends `POST /backup-finished?server=<name>`. The page shows each server's last ping. From `BACKUP_DEADLINE_HOUR_UTC` (09:00 UTC; the runner's report goes out from 07:00) the Worker alerts once per day for each server that has pinged before but not yet that day, so one healthy server can't hide a silent one.
 
-A server that stops pinging for good, such as a closed droplet, alerts every morning until its entry is removed from the `pings` key in KV:
+A server that stops pinging for good, such as one that was closed, alerts every morning until its entry is removed from the `pings` key in KV:
 
 ```bash
-npx wrangler kv key get pings --binding STATUS --remote   # {"vanderbilt":"…","alexandria":"…"}
+npx wrangler kv key get pings --binding STATUS --remote   # {"old-server":"…","alexandria":"…"}
 # then put it back without the closed server:
 npx wrangler kv key put pings '{"alexandria":"2026-10-25T07:09:00.000Z"}' --binding STATUS --remote
 ```
@@ -69,7 +69,7 @@ npm run cf-typegen               # regenerate worker-configuration.d.ts after ch
 Locally the checks reach the real sites. To run the cron by hand, start with `npx wrangler dev --test-scheduled` and open `http://localhost:8787/__scheduled`. To send a ping:
 
 ```bash
-curl -i -X POST -H 'Authorization: Bearer local-test-token' 'http://localhost:8787/backup-finished?server=vanderbilt'
+curl -i -X POST -H 'Authorization: Bearer local-test-token' 'http://localhost:8787/backup-finished?server=alexandria'
 ```
 
 ## Tests
